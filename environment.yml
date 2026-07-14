@@ -11,3 +11,7 @@ dependencies:
       - black
       - flake8
       - pytest
+      - streamlit
+      - plotly
+      - numba
+      - numpy
