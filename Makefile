@@ -14,3 +14,6 @@ run:
 
 test:
 	pytest
+	
+dashboard:
+	streamlit run app/dashboard.py
