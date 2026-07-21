@@ -4,7 +4,6 @@ Orquesta el pipeline completo: crea las tablas de la base de datos,
 scrapea el catálogo de videojuegos, persiste los productos y muestra
 algunas consultas de ejemplo sobre los datos guardados.
 """
-
 import logging
 
 from gamescout.models import create_db_and_tables, get_engine
