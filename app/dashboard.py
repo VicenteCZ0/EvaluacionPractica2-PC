@@ -1,14 +1,19 @@
 """Dashboard interactivo de GameScout con filtros, visualizaciones y estadísticas."""
+
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import time  # noqa: E402
+
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import plotly.express as px  # noqa: E402
 import streamlit as st  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
+from app.stats import category_stats, price_zscores, price_zscores_python  # noqa: E402
 from gamescout.models import Product, get_engine  # noqa: E402
 
 
@@ -149,6 +154,81 @@ def render_table(df: pd.DataFrame) -> None:
     st.dataframe(tabla, use_container_width=True, hide_index=True)
 
 
+def render_stats_section(df: pd.DataFrame) -> None:
+    """Renderiza el resumen por categoría, outliers y el benchmark Numba.
+
+    Convierte las columnas relevantes del DataFrame filtrado a arreglos
+    NumPy, calcula estadísticas por categoría y z-scores con las
+    funciones de app/stats.py, y muestra la tabla resumen, la sección
+    de outliers/ofertas y el benchmark de rendimiento Python vs Numba.
+
+    Args:
+        df: DataFrame ya filtrado (columnas product_id, title, price_eur,
+            type_name).
+
+    Returns:
+        None.
+    """
+    st.subheader("Resumen estadístico por categoría")
+
+    if df.empty:
+        st.info("No hay productos en el filtro actual.")
+        return
+
+    prices = df["price_eur"].to_numpy(dtype=np.float64)
+    codigos, categorias = pd.factorize(df["type_name"])
+    type_ids = codigos.astype(np.int64)
+
+    ids_unicos, cantidades, minimos, maximos, promedios, desviaciones = (
+        category_stats(prices, type_ids)
+    )
+
+    resumen = pd.DataFrame(
+        {
+            "Tipo": [categorias[i] for i in ids_unicos],
+            "Cantidad": cantidades,
+            "Mínimo (€)": minimos,
+            "Máximo (€)": maximos,
+            "Promedio (€)": promedios.round(2),
+            "Desv. estándar": desviaciones.round(2),
+        }
+    )
+    st.dataframe(resumen, use_container_width=True, hide_index=True)
+
+    st.subheader("Outliers / Ofertas")
+    umbral = st.slider("Umbral de |z-score|", 0.5, 5.0, 2.0, step=0.1)
+
+    zscores = price_zscores(prices, type_ids)
+    df_outliers = df.copy()
+    df_outliers["z_score"] = zscores
+    outliers = df_outliers[df_outliers["z_score"].abs() > umbral].sort_values(
+        "z_score"
+    )
+
+    if outliers.empty:
+        st.info("No hay outliers con el umbral actual.")
+    else:
+        st.dataframe(
+            outliers[["product_id", "title", "type_name", "price_eur", "z_score"]],
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    st.subheader("Benchmark: Python puro vs Numba")
+
+    inicio_python = time.perf_counter()
+    price_zscores_python(prices, type_ids)
+    tiempo_python = time.perf_counter() - inicio_python
+
+    inicio_numba = time.perf_counter()
+    price_zscores(prices, type_ids)
+    tiempo_numba = time.perf_counter() - inicio_numba
+
+    col1, col2 = st.columns(2)
+    col1.metric("Python puro", f"{tiempo_python * 1000:.3f} ms")
+    col2.metric("Numba (@njit)", f"{tiempo_numba * 1000:.3f} ms")
+
+
 def main() -> None:
     """Punto de entrada del dashboard: carga, filtra y renderiza todo.
 
@@ -165,6 +245,7 @@ def main() -> None:
 
     render_charts(df_filtrado)
     render_table(df_filtrado)
+    render_stats_section(df_filtrado)
 
 
 if __name__ == "__main__":
